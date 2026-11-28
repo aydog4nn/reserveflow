@@ -1,0 +1,163 @@
+- name: ReserveFlow Kubernetes ortamını hazırla
+  hosts: k3s
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: ReserveFlow namespace tanımını uygula
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/k3s
+          - kubectl
+          - apply
+          - --request-timeout=20s
+          - -f
+          - "-"
+        stdin: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../kubernetes/staging/namespace.yaml') }}"
+      register: namespace_apply
+      changed_when: >-
+        'created' in namespace_apply.stdout or
+        'configured' in namespace_apply.stdout
+
+    - name: Uygulama parolalarını şifreli kasadan oku
+      ansible.builtin.include_vars:
+        file: "{{ deployment_vault_file | default(playbook_dir ~ '/../../.env.ansible-vault') }}"
+      no_log: true
+
+    - name: Kubernetes uygulama parolalarını tanımla
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/k3s
+          - kubectl
+          - apply
+          - --request-timeout=20s
+          - -f
+          - "-"
+        stdin: "{{ lookup('ansible.builtin.template', 'kubernetes-secret.yaml.j2') }}"
+      register: secret_apply
+      changed_when: >-
+        'created' in secret_apply.stdout or
+        'configured' in secret_apply.stdout
+      no_log: true
+      diff: false
+
+    - name: PostgreSQL kalıcı disk talebini uygula
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/k3s
+          - kubectl
+          - apply
+          - --request-timeout=20s
+          - -f
+          - "-"
+        stdin: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../kubernetes/staging/postgres-pvc.yaml') }}"
+      register: postgres_pvc_apply
+      changed_when: >-
+        'created' in postgres_pvc_apply.stdout or
+        'configured' in postgres_pvc_apply.stdout
+
+    - name: PostgreSQL Service ve StatefulSet tanımlarını uygula
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/k3s
+          - kubectl
+          - apply
+          - --request-timeout=20s
+          - -f
+          - "-"
+        stdin: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../kubernetes/staging/postgres.yaml') }}"
+      register: postgres_apply
+      changed_when: >-
+        'created' in postgres_apply.stdout or
+        'configured' in postgres_apply.stdout
+
+    - name: İstenirse PostgreSQL podunu yeni tanımla yeniden oluştur
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/k3s
+          - kubectl
+          - delete
+          - pod
+          - postgres-0
+          - --namespace=reserveflow-staging
+          - --ignore-not-found=true
+          - --wait=true
+          - --timeout=90s
+      register: postgres_recreate_result
+      changed_when: "'deleted' in postgres_recreate_result.stdout"
+      when: postgres_recreate | default(false) | bool
+
+    - name: PostgreSQL podunun hazır olmasını bekle
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/k3s
+          - kubectl
+          - rollout
+          - status
+          - statefulset/postgres
+          - --namespace=reserveflow-staging
+          - --timeout=300s
+      changed_when: false
+      async: 360
+      poll: 10
+
+    - name: Veritabanı hazırlık kaynaklarını uygula
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/k3s
+          - kubectl
+          - apply
+          - --request-timeout=20s
+          - -f
+          - "-"
+        stdin: "{{ lookup('ansible.builtin.template', playbook_dir ~ '/' ~ item) }}"
+      loop:
+        - templates/db-setup-configmap.yaml.j2
+        - ../kubernetes/staging/db-setup-job.yaml
+      register: db_setup_apply
+      changed_when: >-
+        'created' in db_setup_apply.stdout or
+        'configured' in db_setup_apply.stdout
+
+    - name: Veritabanı hazırlık işinin tamamlanmasını bekle
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/k3s
+          - kubectl
+          - wait
+          - --for=condition=complete
+          - job/db-setup
+          - --namespace=reserveflow-staging
+          - --timeout=300s
+      changed_when: false
+      async: 360
+      poll: 10
+
+    - name: RabbitMQ disk, Service ve StatefulSet tanımlarını uygula
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/k3s
+          - kubectl
+          - apply
+          - --request-timeout=20s
+          - -f
+          - "-"
+        stdin: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../kubernetes/staging/rabbitmq.yaml') }}"
+      register: rabbitmq_apply
+      changed_when: >-
+        'created' in rabbitmq_apply.stdout or
+        'configured' in rabbitmq_apply.stdout
+
+    - name: RabbitMQ podunun hazır olmasını bekle
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/k3s
+          - kubectl
+          - rollout
+          - status
+          - statefulset/rabbitmq
+          - --namespace=reserveflow-staging
+          - --timeout=300s
+      changed_when: false
+      async: 360
+      poll: 10
