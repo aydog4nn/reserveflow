@@ -1,0 +1,64 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: db-setup
+  namespace: reserveflow-staging
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        app: db-setup
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 999
+        runAsGroup: 999
+        runAsNonRoot: true
+      containers:
+        - name: db-setup
+          image: postgres:17
+          # Ubuntu 26.04 sinyal engeli için geçici lab istisnası.
+          securityContext:
+            appArmorProfile:
+              type: Unconfined
+          command:
+            - /bin/sh
+            - /provision/provision.sh
+          env:
+            - name: PGHOST
+              value: postgres
+            - name: PGPORT
+              value: "5432"
+            - name: PGUSER
+              value: postgres
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: reserveflow-secrets
+                  key: DB_PASSWORD
+            - name: INVENTORY_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: reserveflow-secrets
+                  key: INVENTORY_DB_PASSWORD
+            - name: ORDER_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: reserveflow-secrets
+                  key: ORDER_DB_PASSWORD
+            - name: PAYMENT_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: reserveflow-secrets
+                  key: PAYMENT_DB_PASSWORD
+          volumeMounts:
+            - name: scripts
+              mountPath: /provision
+              readOnly: true
+      volumes:
+        - name: scripts
+          configMap:
+            name: db-setup-scripts

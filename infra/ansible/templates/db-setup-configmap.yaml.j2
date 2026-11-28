@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: db-setup-scripts
+  namespace: reserveflow-staging
+data:
+  provision.sh: |
+{{ lookup('ansible.builtin.file', playbook_dir ~ '/../postgres/provision.sh') | replace('\r\n', '\n') | indent(4, true) }}
+  provision-role.sql: |
+{{ lookup('ansible.builtin.file', playbook_dir ~ '/../postgres/provision-role.sql') | indent(4, true) }}
+  database-access.sql: |
+{{ lookup('ansible.builtin.file', playbook_dir ~ '/../postgres/database-access.sql') | indent(4, true) }}
+  schema-ownership.sql: |
+{{ lookup('ansible.builtin.file', playbook_dir ~ '/../postgres/schema-ownership.sql') | indent(4, true) }}

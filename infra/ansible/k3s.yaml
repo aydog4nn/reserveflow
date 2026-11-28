@@ -1,0 +1,63 @@
+- name: K3s sunucusunu hazırla
+  hosts: k3s
+  become: true
+  gather_facts: true
+
+  vars:
+    k3s_version: "v1.37.2+k3s1"
+
+  tasks:
+    - name: Ubuntu üzerinde çalışıldığını doğrula
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['distribution'] == 'Ubuntu'
+        fail_msg: Bu kurulum Ubuntu için hazırlanmıştır.
+
+    - name: İndirme için gerekli paketleri kur
+      ansible.builtin.apt:
+        name:
+          - ca-certificates
+          - curl
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Resmi K3s kurulum betiğini indir
+      ansible.builtin.get_url:
+        url: https://get.k3s.io
+        dest: /usr/local/sbin/install-k3s.sh
+        mode: "0755"
+
+    - name: K3s server kurulumunu gerçekleştir
+      ansible.builtin.command:
+        argv:
+          - /bin/sh
+          - /usr/local/sbin/install-k3s.sh
+          - server
+          - --write-kubeconfig-mode
+          - "0600"
+        creates: /etc/systemd/system/k3s.service
+      environment:
+        INSTALL_K3S_VERSION: "{{ k3s_version }}"
+
+    - name: K3s servisini başlat
+      ansible.builtin.systemd_service:
+        name: k3s
+        enabled: true
+        state: started
+
+    - name: Kubernetes node hazır olana kadar bekle
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/k3s
+          - kubectl
+          - wait
+          - --for=condition=Ready
+          - node
+          - --all
+          - --timeout=20s
+      register: k3s_readiness
+      until: k3s_readiness.rc == 0
+      retries: 12
+      delay: 10
+      changed_when: false
