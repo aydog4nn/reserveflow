@@ -1,0 +1,80 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment
+  namespace: reserveflow-staging
+spec:
+  selector:
+    app: payment
+  ports:
+    - name: http
+      port: 8082
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment
+  namespace: reserveflow-staging
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: payment
+  template:
+    metadata:
+      labels:
+        app: payment
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: ghcr-pull
+      securityContext:
+        runAsUser: 10001
+        runAsGroup: 10001
+        runAsNonRoot: true
+      containers:
+        - name: payment
+          image: "ghcr.io/aydog4nn/reserveflow-payment:{{ kubernetes_image_tag }}"
+          securityContext:
+            allowPrivilegeEscalation: false
+          ports:
+            - name: http
+              containerPort: 8082
+          env:
+            - name: JAVA_TOOL_OPTIONS
+              value: "-Xmx256m"
+            - name: PAYMENT_SCHEDULING_ENABLED
+              value: "true"
+            - name: DB_URL
+              value: jdbc:postgresql://postgres:5432/payment_db
+            - name: DB_USERNAME
+              value: payment_app
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: reserveflow-secrets
+                  key: PAYMENT_DB_PASSWORD
+            - name: RABBITMQ_HOST
+              value: rabbitmq
+            - name: RABBITMQ_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: reserveflow-secrets
+                  key: RABBITMQ_USERNAME
+            - name: RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: reserveflow-secrets
+                  key: RABBITMQ_PASSWORD
+          startupProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+            timeoutSeconds: 2
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
