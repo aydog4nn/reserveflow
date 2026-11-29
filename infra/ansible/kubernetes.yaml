@@ -236,3 +236,61 @@
       changed_when: false
       async: 360
       poll: 10
+
+    - name: Payment Service ve Deployment tanımlarını uygula
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/k3s
+          - kubectl
+          - apply
+          - --request-timeout=20s
+          - -f
+          - "-"
+        stdin: "{{ lookup('ansible.builtin.template', 'payment.yaml.j2') }}"
+      register: payment_apply
+      changed_when: >-
+        'created' in payment_apply.stdout or
+        'configured' in payment_apply.stdout
+
+    - name: Payment podlarının hazır olmasını bekle
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/k3s
+          - kubectl
+          - rollout
+          - status
+          - deployment/payment
+          - --namespace=reserveflow-staging
+          - --timeout=300s
+      changed_when: false
+      async: 360
+      poll: 10
+
+    - name: Order Service ve Deployment tanımlarını uygula
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/k3s
+          - kubectl
+          - apply
+          - --request-timeout=20s
+          - -f
+          - "-"
+        stdin: "{{ lookup('ansible.builtin.template', 'order.yaml.j2') }}"
+      register: order_apply
+      changed_when: >-
+        'created' in order_apply.stdout or
+        'configured' in order_apply.stdout
+
+    - name: Order podlarının hazır olmasını bekle
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/k3s
+          - kubectl
+          - rollout
+          - status
+          - deployment/order
+          - --namespace=reserveflow-staging
+          - --timeout=300s
+      changed_when: false
+      async: 360
+      poll: 10
