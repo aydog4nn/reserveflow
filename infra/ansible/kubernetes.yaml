@@ -24,6 +24,23 @@
         file: "{{ deployment_vault_file | default(playbook_dir ~ '/../../.env.ansible-vault') }}"
       no_log: true
 
+    - name: GHCR imaj indirme kimliğini tanımla
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/k3s
+          - kubectl
+          - apply
+          - --request-timeout=20s
+          - -f
+          - "-"
+        stdin: "{{ lookup('ansible.builtin.template', 'ghcr-pull-secret.yaml.j2') }}"
+      register: ghcr_pull_apply
+      changed_when: >-
+        'created' in ghcr_pull_apply.stdout or
+        'configured' in ghcr_pull_apply.stdout
+      no_log: true
+      diff: false
+
     - name: Kubernetes uygulama parolalarını tanımla
       ansible.builtin.command:
         argv:
@@ -173,6 +190,47 @@
           - rollout
           - status
           - statefulset/rabbitmq
+          - --namespace=reserveflow-staging
+          - --timeout=300s
+      changed_when: false
+      async: 360
+      poll: 10
+
+    - name: Inventory Service ve Deployment tanımlarını uygula
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/k3s
+          - kubectl
+          - apply
+          - --request-timeout=20s
+          - -f
+          - "-"
+        stdin: "{{ lookup('ansible.builtin.template', 'inventory.yaml.j2') }}"
+      register: inventory_apply
+      changed_when: >-
+        'created' in inventory_apply.stdout or
+        'configured' in inventory_apply.stdout
+
+    - name: İstenirse Inventory dağıtımını yeniden başlat
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/k3s
+          - kubectl
+          - rollout
+          - restart
+          - deployment/inventory
+          - --namespace=reserveflow-staging
+      changed_when: true
+      when: inventory_restart | default(false) | bool
+
+    - name: Inventory podlarının hazır olmasını bekle
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/k3s
+          - kubectl
+          - rollout
+          - status
+          - deployment/inventory
           - --namespace=reserveflow-staging
           - --timeout=300s
       changed_when: false

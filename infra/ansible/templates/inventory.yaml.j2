@@ -1,0 +1,79 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: inventory
+  namespace: reserveflow-staging
+spec:
+  selector:
+    app: inventory
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inventory
+  namespace: reserveflow-staging
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: inventory
+  template:
+    metadata:
+      labels:
+        app: inventory
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: ghcr-pull
+      securityContext:
+        runAsUser: 10001
+        runAsGroup: 10001
+        runAsNonRoot: true
+      containers:
+        - name: inventory
+          image: "ghcr.io/aydog4nn/reserveflow-inventory:{{ kubernetes_image_tag }}"
+          securityContext:
+            allowPrivilegeEscalation: false
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: JAVA_TOOL_OPTIONS
+              value: "-Xmx256m"
+            - name: DB_URL
+              value: jdbc:postgresql://postgres:5432/inventory_db
+            - name: DB_USERNAME
+              value: inventory_app
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: reserveflow-secrets
+                  key: INVENTORY_DB_PASSWORD
+            - name: RABBITMQ_HOST
+              value: rabbitmq
+            - name: RABBITMQ_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: reserveflow-secrets
+                  key: RABBITMQ_USERNAME
+            - name: RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: reserveflow-secrets
+                  key: RABBITMQ_PASSWORD
+          startupProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+            timeoutSeconds: 2
+          readinessProbe:
+            httpGet:
+              path: /api/v1/products
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
