@@ -148,6 +148,23 @@
         'created' in rabbitmq_apply.stdout or
         'configured' in rabbitmq_apply.stdout
 
+    - name: İstenirse RabbitMQ podunu yeni tanımla yeniden oluştur
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/k3s
+          - kubectl
+          - delete
+          - pod
+          - rabbitmq-0
+          - --namespace=reserveflow-staging
+          - --ignore-not-found=true
+          - --wait=true
+          - --timeout=90s
+      register: rabbitmq_recreate_result
+      changed_when: "'deleted' in rabbitmq_recreate_result.stdout"
+      when: rabbitmq_recreate | default(false) | bool
+
+
     - name: RabbitMQ podunun hazır olmasını bekle
       ansible.builtin.command:
         argv:

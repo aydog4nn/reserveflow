@@ -27,7 +27,7 @@ spec:
     - name: management
       port: 15672
       targetPort: management
-  
+
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -54,6 +54,15 @@ spec:
       containers:
         - name: rabbitmq
           image: rabbitmq:4.2.9-management
+          command:
+            - /bin/sh
+            - -ec
+          args:
+            - |
+              if [ -f /var/lib/rabbitmq/.erlang.cookie ]; then
+                chmod 600 /var/lib/rabbitmq/.erlang.cookie
+              fi
+              exec /usr/local/bin/docker-entrypoint.sh rabbitmq-server
           securityContext:
             appArmorProfile:
               type: Unconfined
