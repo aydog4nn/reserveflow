@@ -1,0 +1,10 @@
+all:
+  children:
+    k3s:
+      hosts:
+        reserveflow_k3s:
+          ansible_host: 10.0.2.2
+          ansible_port: 2225
+          ansible_user: vboxuser
+          ansible_python_interpreter: /usr/bin/python3
+          ansible_become_exe: /usr/bin/sudo.ws

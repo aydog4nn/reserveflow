@@ -68,6 +68,21 @@ pipeline {
                                 -i infra/ansible/inventory.jenkins.yaml \
                                 lab \
                                 -m ansible.builtin.ping
+
+                            ANSIBLE_HOST_KEY_CHECKING=True \
+                            ansible \
+                                -i infra/ansible/inventory.jenkins.k3s.yaml \
+                                k3s \
+                                -m ansible.builtin.ping
+
+                            ANSIBLE_HOST_KEY_CHECKING=True \
+                            ansible \
+                                -i infra/ansible/inventory.jenkins.k3s.yaml \
+                                k3s \
+                                --become \
+                                -m ansible.builtin.command \
+                                -a 'id -u'
+
                         '''
                     }
                 }
@@ -123,6 +138,23 @@ pipeline {
                 }
             }
         }
+
+        stage('Frontend testleri') {
+            steps {
+                sh '''
+                    set -eu
+
+                    docker run --rm \
+                        --user "$(id -u):$(id -g)" \
+                        --env npm_config_cache=/tmp/npm-cache \
+                        --mount "type=bind,src=${WORKSPACE}/frontend,dst=/app" \
+                        --workdir /app \
+                        node:24-alpine \
+                        sh -ec 'npm ci && npm test'
+                '''
+            }
+        }
+
         stage('Docker image üretimi') {
             steps {
                 sh '''
@@ -136,6 +168,12 @@ pipeline {
                             --tag "reserveflow-${SERVICE}:${IMAGE_TAG}" \
                             "services/${SERVICE}-service"
                     done
+
+                    docker build \
+                        --platform linux/amd64 \
+                        --tag "reserveflow-frontend:${IMAGE_TAG}" \
+                        frontend
+                    
                 '''
             }
         }
@@ -175,7 +213,7 @@ pipeline {
                         COMMIT=$(git rev-parse --short=12 HEAD)
                         IMAGE_TAG="ci-${BUILD_NUMBER}-${COMMIT}"
 
-                        for SERVICE in inventory order payment; do
+                        for SERVICE in inventory order payment frontend; do
                             LOCAL_IMAGE="reserveflow-${SERVICE}:${IMAGE_TAG}"
                             REMOTE_IMAGE="ghcr.io/aydog4nn/reserveflow-${SERVICE}:${IMAGE_TAG}"
 
@@ -197,8 +235,9 @@ pipeline {
 
             steps {
                 timeout(time: 10, unit: 'MINUTES') {
-                    input message: 'Test edilen sürüm Ubuntu ortamına dağıtılsın mı?',
-                          ok: 'Dağıt'
+                    input message: 'Test edilen sürüm Compose ve Kubernetes ortamlarına dağıtılsın mı?',
+                        ok: 'Dağıt'
+                    
                 }
             }
         }
@@ -255,5 +294,64 @@ pipeline {
                 }
             }
         }
+
+        stage('Kubernetes dağıtımı') {
+            when {
+                expression {
+                    env.GIT_BRANCH == 'origin/main' ||
+                    env.GIT_BRANCH == 'main'
+                }
+            }
+
+            steps {
+                sshagent(credentials: ['reserveflow-deploy-ssh']) {
+                    withCredentials([
+                        file(
+                            credentialsId: 'reserveflow-ansible-vault-file',
+                            variable: 'DEPLOY_VAULT_FILE'
+                        ),
+                        string(
+                            credentialsId: 'reserveflow-ansible-vault-password',
+                            variable: 'DEPLOY_VAULT_PASSWORD'
+                        )
+                    ]) {
+                        withEnv([
+                            'PATH+ANSIBLE=/var/lib/jenkins/ansible-venv/bin',
+                            'ANSIBLE_HOST_KEY_CHECKING=True'
+                        ]) {
+                            sh '''
+                                set -eu
+                                set +x
+                                umask 077
+
+                                TEMP_DIR=$(mktemp -d)
+                                trap 'rm -rf "$TEMP_DIR"' EXIT
+
+                                printf '%s\\n' "$DEPLOY_VAULT_PASSWORD" \
+                                    > "$TEMP_DIR/vault-password"
+
+                                COMMIT=$(git rev-parse --short=12 HEAD)
+                                export DEPLOY_IMAGE_TAG="ci-${BUILD_NUMBER}-${COMMIT}"
+
+                                EXTRA_VARS=$(python3 -c 'import json, os; print(json.dumps({
+                                    "deployment_vault_file": os.environ["DEPLOY_VAULT_FILE"],
+                                    "kubernetes_image_tag": os.environ["DEPLOY_IMAGE_TAG"],
+                                    "frontend_image_tag": os.environ["DEPLOY_IMAGE_TAG"]
+                                }))')
+
+                                echo "Kubernetes sürümü: $DEPLOY_IMAGE_TAG"
+
+                                ansible-playbook \
+                                    -i infra/ansible/inventory.jenkins.k3s.yaml \
+                                    infra/ansible/kubernetes.yaml \
+                                    --vault-password-file "$TEMP_DIR/vault-password" \
+                                    --extra-vars "$EXTRA_VARS"
+                            '''
+                        }
+                    }
+                }
+            }
+        }
+
     }
 }
