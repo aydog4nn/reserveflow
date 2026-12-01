@@ -294,3 +294,32 @@
       changed_when: false
       async: 360
       poll: 10
+
+    - name: Frontend Service ve Deployment tanımlarını uygula
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/k3s
+          - kubectl
+          - apply
+          - --request-timeout=20s
+          - -f
+          - "-"
+        stdin: "{{ lookup('ansible.builtin.template', 'frontend.yaml.j2') }}"
+      register: frontend_apply
+      changed_when: >-
+        'created' in frontend_apply.stdout or
+        'configured' in frontend_apply.stdout
+
+    - name: Frontend podlarının hazır olmasını bekle
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/k3s
+          - kubectl
+          - rollout
+          - status
+          - deployment/frontend
+          - --namespace=reserveflow-staging
+          - --timeout=300s
+      changed_when: false
+      async: 360
+      poll: 10
