@@ -75,15 +75,24 @@ pipeline {
                                 k3s \
                                 -m ansible.builtin.ping
 
-                            ANSIBLE_HOST_KEY_CHECKING=True \
-                            ansible \
-                                -i infra/ansible/inventory.jenkins.k3s.yaml \
-                                k3s \
-                                --become \
-                                -m ansible.builtin.command \
-                                -a 'id -u'
-
                         '''
+                        withCredentials([string(
+                            credentialsId: 'reserveflow-k3s-sudo-password',
+                            variable: 'ANSIBLE_BECOME_PASS'
+                        )]) {
+                            sh '''
+                                set -eu
+                                set +x
+
+                                ANSIBLE_HOST_KEY_CHECKING=True \
+                                ansible \
+                                    -i infra/ansible/inventory.jenkins.k3s.yaml \
+                                    k3s \
+                                    --become \
+                                    -m ansible.builtin.command \
+                                    -a 'id -u'
+                            '''
+                        }
                     }
                 }
             }
@@ -313,6 +322,10 @@ pipeline {
                         string(
                             credentialsId: 'reserveflow-ansible-vault-password',
                             variable: 'DEPLOY_VAULT_PASSWORD'
+                        ),
+                        string(
+                            credentialsId: 'reserveflow-k3s-sudo-password',
+                            variable: 'ANSIBLE_BECOME_PASS'
                         )
                     ]) {
                         withEnv([
