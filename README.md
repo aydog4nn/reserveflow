@@ -1,5 +1,14 @@
 # ReserveFlow
 
+### Order outbox ilk adımı — 16 Aralık 2026
+
+Yeni sipariş, HTTP idempotency kaydı ve stok talimatının JSONB outbox kaydı aynı
+PostgreSQL transaction'ında saklanır. Aynı isteğin tekrarında yeni outbox kaydı
+üretilmez. Bu aşama kalıcı mesaj niyetidir; outbox yayınlayıcısı henüz eklenmedi,
+mevcut doğrudan RabbitMQ gönderimi sürer. Broker hatasından otomatik kurtarma ve
+uçtan uca mesaj güvenilirliği henüz tamamlanmış değildir.
+[Kod bağlantıları, sınırlar ve testler](docs/runbooks/order-outbox.md).
+
 ### Öğretici demo arayüzü
 
 Ürün seçimi, ödeme senaryoları, sipariş durumu sorgulama, açıklamalı servis diyagramı ve sunum rehberi için [frontend kurulum ve kullanım rehberine](frontend/README.md) bakın. Canlı mod gerçek API'leri kullanır; ayrıca açıkça etiketlenmiş, backend gerektirmeyen rehberli örnek modu bulunur. Bu dal ürün listeleme ve sipariş sorgulama endpoint'lerini ekler; frontend mevcut Jenkins/Ansible dağıtımına otomatik dahil değildir.
