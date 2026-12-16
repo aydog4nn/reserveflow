@@ -16,7 +16,13 @@ OrderPersistenceService.save(), siparişi, HTTP idempotency kaydını ve stok
 talimatının outbox kaydını aynı transaction içinde oluşturur. Mevcut anahtarın
 tekrarında yeni outbox kaydı oluşturulmaz.
 
-Bu aşama yalnız kalıcı mesaj niyetini kaydeder. Broker onayını izleyen outbox
-yayınlayıcısı ve tekrar teslimat yönetimi henüz bağlanmadı. Mevcut doğrudan mesaj
-gönderme akışı sürer; published_at alanı bu aşamada boş kalır. Bu kayıt sayısı
-henüz gerçek bir "broker'a teslim edilmemiş mesaj" metriği olarak kullanılamaz.
+OutboxRelayService, kilitli sınırlı batch üzerinden RabbitMQ'ya mesaj gönderir.
+Broker ACK verdikten ve mandatory return olmadığı doğrulandıktan sonra
+published_at aynı DB transaction'ında güncellenir. Commit hatası tekrar yayına
+yol açabilir; mesaj kimliği outbox UUID'si olarak sabit kalır.
+
+Scheduler varsayılan kapalıdır (OUTBOX_PUBLISHER_ENABLED=false). Eski doğrudan
+gönderim kaldırıldı; kapalı scheduler ile yeni mesajlar bekler. İlk outbox
+sürümünde doğrudan gönderilmiş fakat published_at alanı boş kalmış kayıtlar
+olabilir; bunlar etkinleştirmeden önce incelenmelidir. Migration geçmişi veya
+eski kayıtlar otomatik değiştirilmez. Ayrıntılar: docs/runbooks/order-outbox.md.

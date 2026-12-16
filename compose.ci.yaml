@@ -100,6 +100,7 @@ services:
       RABBITMQ_USERNAME: ci_app
       RABBITMQ_PASSWORD: ${CI_RABBITMQ_PASSWORD:?CI_RABBITMQ_PASSWORD gerekli}
       MESSAGING_LAB_ENABLED: "false"
+      OUTBOX_PUBLISHER_ENABLED: "true"
     ports:
       - "127.0.0.1::8081"
     depends_on:

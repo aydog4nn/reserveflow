@@ -1,13 +1,22 @@
 # ReserveFlow
 
-### Order outbox ilk adımı — 16 Aralık 2026
+### Order outbox yayınlama — 16 Aralık 2026
 
-Yeni sipariş, HTTP idempotency kaydı ve stok talimatının JSONB outbox kaydı aynı
-PostgreSQL transaction'ında saklanır. Aynı isteğin tekrarında yeni outbox kaydı
-üretilmez. Bu aşama kalıcı mesaj niyetidir; outbox yayınlayıcısı henüz eklenmedi,
-mevcut doğrudan RabbitMQ gönderimi sürer. Broker hatasından otomatik kurtarma ve
-uçtan uca mesaj güvenilirliği henüz tamamlanmış değildir.
-[Kod bağlantıları, sınırlar ve testler](docs/runbooks/order-outbox.md).
+Yeni sipariş, HTTP idempotency kaydı ve stok talimatı aynı PostgreSQL
+transaction'ında saklanır. Sipariş isteği artık RabbitMQ'ya doğrudan gönderim
+yapmaz. Opt-in scheduler, en fazla 10 bekleyen kaydı `FOR UPDATE SKIP LOCKED`
+ile seçen relay'i çağırır. Relay correlated broker ACK ve mandatory return
+sonucunu kontrol eder; başarılı gönderimleri `published_at` ile işaretler.
+
+**Geçiş ayarı:** `OUTBOX_PUBLISHER_ENABLED` varsayılan olarak `false`.
+Kapalıyken yeni siparişler `PENDING_STOCK` durumunda ve mesajlar outbox'ta bekler.
+Temiz yerel ortamda `true` verilmelidir. Önceki sürümde doğrudan gönderilmiş
+outbox kayıtları varsa scheduler açılmadan incelenmelidir. İzole smoke
+ortamlarında bu ayar açıktır. Inbox, bounded retry/DLQ ve diğer servislerin
+outbox geçişi henüz tamamlanmadı; tekrar teslimat mümkündür.
+[Akış, açma/kapama ve test rehberi](docs/runbooks/order-outbox.md).
+Order servisinde 136 test ve üç servisli SUCCESS/DECLINE/DELAY smoke denemesi
+başarılı: [16 Aralık doğrulama kaydı](docs/evidence/2026-12-16-order-outbox.md).
 
 ### Öğretici demo arayüzü
 

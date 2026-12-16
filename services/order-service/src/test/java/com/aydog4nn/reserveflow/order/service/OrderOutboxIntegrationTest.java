@@ -153,20 +153,19 @@ class OrderOutboxIntegrationTest {
     }
 
     @Test
-    void existingDirectPublishFailureLeavesDurableIntentForLaterPublisher() {
+    void unavailableDirectProducerDoesNotPreventCreationOrReplay() {
         var request = request();
         doThrow(new AmqpException("Broker unavailable")).when(producer).sendReserveStock(any());
 
-        assertThrows(AmqpException.class,
-                () -> orderService.createOrder(request, "test-client", "broker-failure"));
+        var first = orderService.createOrder(request, "test-client", "broker-failure");
         assertCounts(1);
         UUID messageId = outbox.findAll().getFirst().getId();
-
-        doNothing().when(producer).sendReserveStock(any());
         var replay = orderService.createOrder(request, "test-client", "broker-failure");
-        assertEquals(replay.orderId(), outbox.findAll().getFirst().getAggregateId());
+
+        assertEquals(first.orderId(), replay.orderId());
         assertEquals(messageId, outbox.findAll().getFirst().getId());
         assertCounts(1);
+        verifyNoInteractions(producer);
     }
 
     @Test

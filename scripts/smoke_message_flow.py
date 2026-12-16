@@ -80,14 +80,17 @@ def main():
                 "RABBITMQ_DEFAULT_USER": "smoke",
                 "RABBITMQ_DEFAULT_PASS": password,
                 "RABBITMQ_DEFAULT_VHOST": "reserveflow",
+                "RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS": "+S 1:1 +A 2",
             }),
         ):
-            arguments = ["docker", "run", "-d", "--name", name]
+            arguments = ["docker", "run", "-d", "--name", name,
+                         "--memory", "384m" if name == rabbit else "256m", "--cpus", "1"]
             for port in ports:
                 arguments.extend(["-p", f"127.0.0.1::{port}"])
             for setting, value in settings.items():
                 arguments.extend(["-e", f"{setting}={value}"])
-            command(*arguments, image)
+            database_options = ["-c", "shared_buffers=32MB"] if name == postgres else []
+            command(*arguments, image, *database_options)
             containers.append(name)
         wait_for(lambda: command("docker", "exec", postgres, "pg_isready", "-U", "postgres"))
         pg_port = command("docker", "port", postgres, "5432").rsplit(":", 1)[1]
@@ -118,6 +121,7 @@ def main():
                 "INVENTORY_BASE_URL": urls["inventory"],
                 "MESSAGING_LAB_ENABLED": "false",
                 "PAYMENT_SCHEDULING_ENABLED": "true",
+                "OUTBOX_PUBLISHER_ENABLED": "true",
             })
             handle = (logs / f"{service}.log").open("w")
             handles.append(handle)
