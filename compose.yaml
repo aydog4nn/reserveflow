@@ -68,6 +68,7 @@ services:
       DB_PASSWORD: ${ORDER_DB_PASSWORD:?Order parolasi gerekli}
       RABBITMQ_HOST: rabbitmq
       MESSAGING_LAB_ENABLED: ${MESSAGING_LAB_ENABLED:-false}
+      OUTBOX_PUBLISHER_ENABLED: ${OUTBOX_PUBLISHER_ENABLED:-false}
       RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:?RabbitMQ kullanicisi gerekli}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?RabbitMQ parolasi gerekli}
     depends_on:

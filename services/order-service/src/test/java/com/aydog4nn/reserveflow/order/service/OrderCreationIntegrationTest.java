@@ -11,7 +11,6 @@ import com.aydog4nn.reserveflow.order.mapper.OrderMapper;
 import com.aydog4nn.reserveflow.order.repository.OrderRepository;
 import com.aydog4nn.reserveflow.order.service.abs.IOrderService;
 import com.aydog4nn.reserveflow.order.service.abs.IOrderReservationService;
-import com.aydog4nn.reserveflow.order.messaging.dto.ReserveStockCommand;
 import com.aydog4nn.reserveflow.order.messaging.producer.InventoryCommandProducer;
 import org.springframework.amqp.AmqpException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -69,51 +68,48 @@ class OrderCreationIntegrationTest {
     private IOrderReservationService reservationService;
 
     @Test
-    void publishesOnlyAfterCommitAndRepublishesPendingReplay() {
+    void recordsOutboxWithoutDirectPublicationOrDuplicateOnReplay() {
         String key = UUID.randomUUID().toString();
         CreateOrderRequest request = request(3);
-        doAnswer(invocation -> {
-            assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
-            ReserveStockCommand command = invocation.getArgument(0);
-            assertTrue(orderRepository.findById(command.orderId()).isPresent());
-            assertTrue(idempotencyRepository.findById(new RequestIdempotencyId("publish-client", key)).isPresent());
-            return null;
-        }).when(commandProducer).sendReserveStock(any());
         OrderResponse first = orderService.createOrder(request, "publish-client", key);
         OrderResponse replay = orderService.createOrder(request, "publish-client", key);
+
         assertEquals(first.orderId(), replay.orderId());
-        verify(commandProducer, times(2)).sendReserveStock(
-                new ReserveStockCommand(first.orderId(), request.productId(), 3));
+        assertEquals(1L, stockCommandCount(first.orderId()));
+        verifyNoInteractions(commandProducer);
     }
 
     @Test
-    void completedReservationReplayDoesNotPublishAgain() {
+    void completedReservationReplayDoesNotCreateAnotherStockCommand() {
         String key = UUID.randomUUID().toString();
         CreateOrderRequest request = request(3);
         OrderResponse first = orderService.createOrder(request, "completed-client", key);
         reservationService.handleStockReserved(first.orderId(), UUID.randomUUID());
         OrderResponse replay = orderService.createOrder(request, "completed-client", key);
+
         assertEquals(OrderStatus.PAYMENT_PENDING, replay.status());
-        verify(commandProducer, times(1)).sendReserveStock(any());
+        assertEquals(1L, stockCommandCount(first.orderId()));
+        verifyNoInteractions(commandProducer);
     }
 
     @Test
-    void brokerFailureKeepsOrderAndSameKeyCanRetryPublication() {
+    void brokerFailureDoesNotPreventOrderCreation() {
         String key = UUID.randomUUID().toString();
         CreateOrderRequest request = request(3);
-        AmqpException failure = new AmqpException("Test broker outage");
-        doThrow(failure).when(commandProducer).sendReserveStock(any());
-        assertSame(failure, assertThrows(AmqpException.class,
-                () -> orderService.createOrder(request, "failed-publish-client", key)));
-        var record = idempotencyRepository.findById(
-                new RequestIdempotencyId("failed-publish-client", key)).orElseThrow();
-        assertEquals(OrderStatus.PENDING_STOCK,
-                orderRepository.findById(record.getOrderId()).orElseThrow().getStatus());
-        doNothing().when(commandProducer).sendReserveStock(any());
+        doThrow(new AmqpException("Test broker outage")).when(commandProducer).sendReserveStock(any());
+
+        OrderResponse first = orderService.createOrder(request, "failed-publish-client", key);
         OrderResponse replay = orderService.createOrder(request, "failed-publish-client", key);
-        assertEquals(record.getOrderId(), replay.orderId());
-        verify(commandProducer, times(2)).sendReserveStock(
-                new ReserveStockCommand(replay.orderId(), request.productId(), 3));
+
+        assertEquals(OrderStatus.PENDING_STOCK, first.status());
+        assertEquals(first.orderId(), replay.orderId());
+        assertEquals(1L, stockCommandCount(first.orderId()));
+        verifyNoInteractions(commandProducer);
+    }
+
+    private long stockCommandCount(UUID orderId) {
+        return jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM outbox_messages WHERE aggregate_id = ?", Long.class, orderId);
     }
 
     @Container

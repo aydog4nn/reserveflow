@@ -46,6 +46,8 @@ spec:
               value: "-Xmx256m"
             - name: INVENTORY_BASE_URL
               value: http://inventory:8080
+            - name: OUTBOX_PUBLISHER_ENABLED
+              value: "{{ outbox_publisher_enabled | default(false) | bool | ternary('true', 'false') }}"
             - name: MESSAGING_LAB_ENABLED
               value: "false"
             - name: DB_URL

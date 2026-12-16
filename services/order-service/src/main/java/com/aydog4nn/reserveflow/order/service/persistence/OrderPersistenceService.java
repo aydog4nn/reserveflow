@@ -6,7 +6,9 @@ import com.aydog4nn.reserveflow.order.domain.RequestIdempotencyId;
 import com.aydog4nn.reserveflow.order.idempotency.IdempotencyConflictException;
 import com.aydog4nn.reserveflow.order.dto.response.OrderResponse;
 import com.aydog4nn.reserveflow.order.mapper.OrderMapper;
+import com.aydog4nn.reserveflow.order.messaging.outbox.StockReservationOutboxFactory;
 import com.aydog4nn.reserveflow.order.repository.OrderRepository;
+import com.aydog4nn.reserveflow.order.repository.OutboxMessageRepository;
 import com.aydog4nn.reserveflow.order.repository.RequestIdempotencyRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,12 +21,18 @@ public class OrderPersistenceService {
     private final OrderRepository orderRepository;
     private final OrderMapper orderMapper;
     private final RequestIdempotencyRepository idempotencyRepository;
+    private final OutboxMessageRepository outboxMessageRepository;
+    private final StockReservationOutboxFactory outboxFactory;
 
     public OrderPersistenceService(OrderRepository orderRepository, OrderMapper orderMapper,
-                                   RequestIdempotencyRepository idempotencyRepository) {
+                                   RequestIdempotencyRepository idempotencyRepository,
+                                   OutboxMessageRepository outboxMessageRepository,
+                                   StockReservationOutboxFactory outboxFactory) {
         this.orderRepository = orderRepository;
         this.orderMapper = orderMapper;
         this.idempotencyRepository = idempotencyRepository;
+        this.outboxMessageRepository = outboxMessageRepository;
+        this.outboxFactory = outboxFactory;
     }
 
     @Transactional
@@ -33,7 +41,12 @@ public class OrderPersistenceService {
         idempotencyRepository.saveAndFlush(new RequestIdempotency(
                 id.getClientId(), id.getIdempotencyKey(), requestHash, savedOrder.getId()
         ));
+        recordStockReservation(savedOrder);
         return orderMapper.toResponse(savedOrder);
+    }
+
+    private void recordStockReservation(Order order) {
+        outboxMessageRepository.save(outboxFactory.create(order));
     }
 
     @Transactional(readOnly = true)

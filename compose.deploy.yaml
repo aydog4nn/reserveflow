@@ -113,6 +113,7 @@ services:
       RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:?RabbitMQ kullanicisi gerekli}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?RabbitMQ parolasi gerekli}
       MESSAGING_LAB_ENABLED: "false"
+      OUTBOX_PUBLISHER_ENABLED: ${OUTBOX_PUBLISHER_ENABLED:-false}
     ports:
       - "127.0.0.1:18001:8081"
     depends_on:
